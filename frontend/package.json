@@ -1,0 +1,12 @@
+{
+  "name": "legallens-frontend",
+  "version": "1.0.0",
+  "private": true,
+  "scripts": {
+    "start": "serve public -l tcp://0.0.0.0:3000 --single --no-clipboard",
+    "build": "echo 'static site'"
+  },
+  "dependencies": {
+    "serve": "14.2.4"
+  }
+}
