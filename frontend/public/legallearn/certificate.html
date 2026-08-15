@@ -1,0 +1,51 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Certificate · LegalLearn</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Manrope:wght@400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div>
+      <div class="topbar" id="topbar"></div>
+      <main class="app-main" data-testid="ll-cert">
+        <div id="body"><div class="loader-full"><div class="spinner"></div></div></div>
+      </main>
+    </div>
+  </div>
+  <script type="module">
+    import { getSupabase, requireProfileCompleted, fmtDate } from '/assets/js/supabase-client.js';
+    import { renderShell } from '/assets/js/layout.js';
+    const profile = await requireProfileCompleted();
+    await renderShell({ active: '/legallearn/' });
+    const sb = await getSupabase();
+    const slug = new URLSearchParams(location.search).get('slug');
+    const { data: course } = await sb.from('courses').select('id,title').eq('slug', slug).maybeSingle();
+    if (!course) { document.getElementById('body').innerHTML='<div class="empty">Course not found</div>'; throw 'nf'; }
+    const { data: cert } = await sb.from('certificates').select('*').eq('user_id', profile.id).eq('course_id', course.id).maybeSingle();
+    if (!cert) { document.getElementById('body').innerHTML='<div class="empty">No certificate yet. Pass the quiz first.</div>'; throw 'nc'; }
+    document.getElementById('body').innerHTML = `
+      <a class="muted" href="/legallearn/course.html?slug=${slug}">← ${course.title}</a>
+      <div class="cert-preview mt-4" data-testid="certificate">
+        <div class="muted">Certificate of completion</div>
+        <h1>LegalLens</h1>
+        <p class="muted">Presented to</p>
+        <div class="name">${profile.full_name || profile.email}</div>
+        <p>for successfully completing</p>
+        <h2 style="color: var(--text-primary); font-family: var(--font-display);">${course.title}</h2>
+        <div class="mt-6 between" style="max-width: 520px; margin: 30px auto 0;">
+          <div><div class="muted" style="font-size:.75rem">Issued</div><div>${fmtDate(cert.issued_at)}</div></div>
+          <div style="text-align:right"><div class="muted" style="font-size:.75rem">Verification code</div><div style="font-family:monospace;font-size:.85rem">${cert.certificate_code}</div></div>
+        </div>
+      </div>
+      <div class="text-center mt-4">
+        <button class="btn btn-secondary" onclick="window.print()" data-testid="cert-print">Print / Save PDF</button>
+        <a class="btn btn-ghost" href="/profile.html">Back to profile</a>
+      </div>`;
+  </script>
+</body>
+</html>

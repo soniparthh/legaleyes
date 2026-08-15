@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LegalConnect · LegalLens</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Manrope:wght@400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div>
+      <div class="topbar" id="topbar"></div>
+      <main class="app-main" data-testid="legalconnect-main">
+        <h1>LegalConnect</h1>
+        <p class="muted">Professional networking for the legal community</p>
+        <div class="grid" style="grid-template-columns: 2fr 1fr;">
+          <div>
+            <div class="card">
+              <form id="post-form">
+                <div class="form-group"><textarea class="textarea" name="content" placeholder="Share an update, question or insight..." required data-testid="post-textarea"></textarea></div>
+                <div class="between"><span class="muted" style="font-size:.83rem">Visible to the LegalLens community</span><button class="btn btn-primary" type="submit" data-testid="post-submit">Post</button></div>
+              </form>
+            </div>
+            <div id="feed" class="mt-4"><div class="loader-full"><div class="spinner"></div></div></div>
+          </div>
+          <aside>
+            <div class="card">
+              <h3>Jobs</h3>
+              <p class="muted" style="font-size:.85rem">Latest opportunities</p>
+              <div id="jobs" class="mt-3"><div class="spinner"></div></div>
+            </div>
+          </aside>
+        </div>
+      </main>
+    </div>
+  </div>
+  <script type="module">
+    import { getSupabase, requireProfileCompleted, toast, initials, fmtDate } from '/assets/js/supabase-client.js';
+    import { renderShell } from '/assets/js/layout.js';
+    const profile = await requireProfileCompleted();
+    await renderShell({ active: '/legalconnect/' });
+    const sb = await getSupabase();
+
+    async function loadFeed() {
+      const { data } = await sb.from('posts').select('id,content,image_url,likes_count,comments_count,created_at, author:profiles(id,full_name,avatar_url,role)').order('created_at',{ascending:false}).limit(20);
+      document.getElementById('feed').innerHTML = (data||[]).map(p=>`
+        <div class="card mb-4" data-testid="post-${p.id}">
+          <div class="center gap-3 mb-3"><div class="avatar">${p.author&&p.author.avatar_url?`<img src="${p.author.avatar_url}">`:initials(p.author?.full_name||'?')}</div>
+            <div><div style="font-weight:600">${p.author?p.author.full_name:'Unknown'}</div><div class="muted" style="font-size:.75rem">${p.author?p.author.role.replace('_',' '):''} · ${fmtDate(p.created_at)}</div></div></div>
+          <p>${p.content.replace(/\n/g,'<br>')}</p>
+          <div class="center gap-4 mt-3 muted" style="font-size:.85rem">
+            <button class="btn btn-ghost" data-like="${p.id}">♡ ${p.likes_count||0}</button>
+            <span>💬 ${p.comments_count||0}</span>
+          </div>
+        </div>`).join('') || '<div class="empty muted">No posts yet — be the first!</div>';
+      document.querySelectorAll('[data-like]').forEach(b=>b.addEventListener('click', async ()=>{
+        const pid = b.dataset.like;
+        const { error } = await sb.from('post_likes').insert({ post_id: pid, user_id: profile.id });
+        if (!error) { await sb.rpc; await sb.from('posts').update({ likes_count: (parseInt(b.textContent.split(' ')[1])||0)+1 }).eq('id', pid); loadFeed(); }
+      }));
+    }
+    document.getElementById('post-form').addEventListener('submit', async (e)=>{
+      e.preventDefault();
+      const content = e.target.content.value.trim();
+      if (!content) return;
+      await sb.from('posts').insert({ user_id: profile.id, content });
+      e.target.reset(); toast('Posted','success'); loadFeed();
+    });
+
+    const { data: jobs } = await sb.from('jobs').select('id,title,location,job_type,posted_by:profiles(full_name)').eq('status','open').order('created_at',{ascending:false}).limit(6);
+    document.getElementById('jobs').innerHTML = (jobs||[]).length ? jobs.map(j=>`<div class="lesson-row"><div style="flex:1"><div style="font-weight:600">${j.title}</div><div class="muted" style="font-size:.78rem">${j.location||''} · ${j.job_type||''}</div></div></div>`).join('') : '<div class="empty muted" style="padding:20px">No open jobs yet</div>';
+
+    loadFeed();
+  </script>
+</body>
+</html>

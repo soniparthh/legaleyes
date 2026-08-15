@@ -1,0 +1,101 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Course · LegalLearn</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Manrope:wght@400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div>
+      <div class="topbar" id="topbar"></div>
+      <main class="app-main" data-testid="ll-course-detail">
+        <a class="muted" href="/legallearn/">← LegalLearn</a>
+        <div id="course-body" class="mt-3"><div class="loader-full"><div class="spinner"></div></div></div>
+      </main>
+    </div>
+  </div>
+  <script type="module">
+    import { getSupabase, requireProfileCompleted, toast, fmtDate } from '/assets/js/supabase-client.js';
+    import { renderShell } from '/assets/js/layout.js';
+    const profile = await requireProfileCompleted();
+    await renderShell({ active: '/legallearn/' });
+    const sb = await getSupabase();
+    const slug = new URLSearchParams(location.search).get('slug');
+    if (!slug) { document.getElementById('course-body').innerHTML = '<div class="empty">No course selected</div>'; throw 'no slug'; }
+    const { data: c } = await sb.from('courses').select('*, category:categories(name), instructor:profiles(full_name,avatar_url), lessons(id,title,description,duration_minutes,sort_order), quizzes(id,title,passing_score)').eq('slug', slug).maybeSingle();
+    if (!c) { document.getElementById('course-body').innerHTML = '<div class="empty">Course not found</div>'; throw 'nf'; }
+    c.lessons = (c.lessons||[]).sort((a,b)=>a.sort_order-b.sort_order);
+
+    const { data: enr } = await sb.from('enrollments').select('*').eq('user_id', profile.id).eq('course_id', c.id).maybeSingle();
+    const { data: progress } = await sb.from('lesson_progress').select('lesson_id,completed').eq('user_id', profile.id).in('lesson_id', c.lessons.map(l=>l.id).length ? c.lessons.map(l=>l.id) : ['00000000-0000-0000-0000-000000000000']);
+    const doneIds = new Set((progress||[]).filter(p=>p.completed).map(p=>p.lesson_id));
+    const donePct = c.lessons.length ? Math.round(100 * doneIds.size / c.lessons.length) : 0;
+
+    // Bookmark state
+    const { data: bm } = await sb.from('bookmarks').select('id').eq('user_id', profile.id).eq('target_type','course').eq('target_id', c.id).maybeSingle();
+
+    // Certificate state
+    const { data: cert } = await sb.from('certificates').select('id').eq('user_id', profile.id).eq('course_id', c.id).maybeSingle();
+
+    document.getElementById('course-body').innerHTML = `
+      <div class="grid" style="grid-template-columns: 1.6fr 1fr;">
+        <div>
+          <div style="border-radius: var(--radius-lg); overflow: hidden; margin-bottom: 20px;"><img src="${c.cover_url}" alt="${c.title}" style="width:100%;aspect-ratio:16/9;object-fit:cover"></div>
+          <span class="badge">${c.category ? c.category.name : ''}</span>
+          <h1 class="mt-2">${c.title}</h1>
+          <p>${c.description||''}</p>
+          <div class="center gap-3 mt-4">
+            <span class="badge">${c.level}</span>
+            <span class="muted">${c.duration_minutes} min</span>
+            <span class="muted">${c.lessons.length} lessons</span>
+          </div>
+          <div class="card mt-6">
+            <h3>Lessons</h3>
+            <div class="mt-3">${c.lessons.map((l,i)=>`
+              <a class="lesson-row ${doneIds.has(l.id)?'done':''}" href="/legallearn/lesson.html?id=${l.id}&course=${c.slug}" data-testid="lesson-${i+1}">
+                <span class="idx">${doneIds.has(l.id)?'✓':(i+1)}</span>
+                <div style="flex:1"><div style="font-weight:600">${l.title}</div><div class="muted" style="font-size:.83rem">${l.duration_minutes||0} min</div></div>
+              </a>`).join('') || '<div class="empty muted">No lessons yet</div>'}
+            </div>
+          </div>
+          ${(c.quizzes||[]).length ? `<div class="card mt-4"><h3>Quiz</h3>${c.quizzes.map(q=>`
+            <a class="lesson-row" href="/legallearn/quiz.html?id=${q.id}&course=${c.slug}" data-testid="quiz-link">
+              <span class="idx">?</span><div style="flex:1"><div style="font-weight:600">${q.title}</div><div class="muted" style="font-size:.83rem">Passing score ${q.passing_score}%</div></div>
+            </a>`).join('')}</div>` : ''}
+        </div>
+        <aside>
+          <div class="card">
+            <div class="progress mb-2"><span style="width:${donePct}%"></span></div>
+            <div class="between mb-4"><span class="muted">Progress</span><span>${donePct}%</span></div>
+            ${enr
+              ? (cert ? `<a class="btn btn-primary btn-block" href="/legallearn/certificate.html?slug=${c.slug}" data-testid="view-cert">View certificate</a>` : `<a class="btn btn-primary btn-block" href="/legallearn/lesson.html?id=${(c.lessons[0]||{}).id}&course=${c.slug}" data-testid="continue-course">${donePct===100?'Take quiz':'Continue'}</a>`)
+              : `<button id="enroll-btn" class="btn btn-primary btn-block" data-testid="enroll-btn">Enroll now</button>`
+            }
+            <button id="bm-btn" class="btn btn-ghost btn-block mt-2" data-testid="bookmark-btn">${bm?'🔖 Bookmarked':'🔖 Bookmark'}</button>
+          </div>
+          <div class="card mt-4">
+            <h3>Instructor</h3>
+            <div class="center gap-3 mt-2"><div class="avatar">${((c.instructor&&c.instructor.full_name)||'LegalLens Team').slice(0,2).toUpperCase()}</div><div><div style="font-weight:600">${c.instructor?c.instructor.full_name:'LegalLens Team'}</div><div class="muted" style="font-size:.8rem">Instructor</div></div></div>
+          </div>
+        </aside>
+      </div>`;
+
+    document.getElementById('enroll-btn')?.addEventListener('click', async ()=>{
+      const { error } = await sb.from('enrollments').insert({ user_id: profile.id, course_id: c.id, progress_percent: 0 });
+      if (error) return toast(error.message, 'error');
+      await sb.from('notifications').insert({ user_id: profile.id, title: 'Enrolled in course', body: c.title, type: 'course' });
+      toast('Enrolled!', 'success');
+      setTimeout(()=>location.reload(), 500);
+    });
+    document.getElementById('bm-btn').addEventListener('click', async ()=>{
+      if (bm) { await sb.from('bookmarks').delete().eq('id', bm.id); }
+      else { await sb.from('bookmarks').insert({ user_id: profile.id, target_type: 'course', target_id: c.id }); }
+      location.reload();
+    });
+  </script>
+</body>
+</html>

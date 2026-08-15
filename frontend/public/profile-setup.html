@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Complete your profile · LegalLens</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Manrope:wght@400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="auth-shell" style="align-items: flex-start; padding-top: 60px;">
+    <div class="card card-lg auth-card" style="max-width: 640px;">
+      <div class="brand">
+        <span class="brand-mark">LL</span>
+        <span class="brand-name">LegalLens</span>
+      </div>
+      <h2 class="auth-title">Complete your profile</h2>
+      <p class="auth-sub">A few details so we can tailor LegalLens for you</p>
+
+      <form id="ps-form" data-testid="profile-setup-form">
+        <div class="form-group">
+          <label>Full name *</label>
+          <input class="input" name="full_name" required data-testid="ps-fullname">
+        </div>
+        <div class="form-group">
+          <label>Username (optional)</label>
+          <input class="input" name="username" data-testid="ps-username">
+        </div>
+        <div class="form-group">
+          <label>Bio (optional)</label>
+          <textarea class="textarea" name="bio" data-testid="ps-bio" placeholder="Tell the community about yourself"></textarea>
+        </div>
+        <div class="form-group">
+          <label>Role *</label>
+          <select class="select" name="role" id="role-select" required data-testid="ps-role">
+            <option value="general_public">General public</option>
+            <option value="law_student">Law student</option>
+            <option value="lawyer">Lawyer</option>
+            <option value="law_firm">Law firm</option>
+          </select>
+        </div>
+
+        <div id="role-fields"></div>
+
+        <div class="grid grid-2">
+          <div class="form-group">
+            <label>Phone (optional)</label>
+            <input class="input" name="phone" data-testid="ps-phone">
+          </div>
+          <div class="form-group">
+            <label>Date of birth (optional)</label>
+            <input class="input" type="date" name="date_of_birth" data-testid="ps-dob">
+          </div>
+        </div>
+
+        <button class="btn btn-primary btn-block mt-4" type="submit" data-testid="ps-submit">Save & continue</button>
+      </form>
+    </div>
+  </div>
+
+  <script type="module">
+    import { getSupabase, requireAuth, getProfile, toast } from '/assets/js/supabase-client.js';
+
+    await requireAuth();
+    const sb = await getSupabase();
+    const profile = await getProfile();
+
+    // Pre-fill
+    if (profile) {
+      const form = document.getElementById('ps-form');
+      form.full_name.value = profile.full_name || '';
+      form.username.value = profile.username || '';
+      form.bio.value = profile.bio || '';
+      form.role.value = profile.role || 'general_public';
+      form.phone.value = profile.phone || '';
+      form.date_of_birth.value = profile.date_of_birth || '';
+    }
+
+    const roleFieldsEl = document.getElementById('role-fields');
+    function renderRoleFields(role) {
+      let html = '';
+      if (role === 'law_student') {
+        html = `
+          <div class="grid grid-2">
+            <div class="form-group"><label>College *</label><input class="input" name="college" required data-testid="ps-college"></div>
+            <div class="form-group"><label>Course *</label><input class="input" name="course" required data-testid="ps-course" placeholder="e.g. B.A. LL.B."></div>
+          </div>
+          <div class="form-group"><label>Semester</label><input class="input" name="semester" data-testid="ps-semester"></div>
+          <div class="form-group"><label>College Identity Card (verification) *</label><input class="input" type="file" name="verification_doc" accept="image/*,application/pdf" required data-testid="ps-verification"></div>`;
+      } else if (role === 'lawyer') {
+        html = `
+          <div class="grid grid-2">
+            <div class="form-group"><label>Bar Council Enrollment No. *</label><input class="input" name="bar_council_number" required data-testid="ps-bcn"></div>
+            <div class="form-group"><label>State Bar Council *</label><input class="input" name="bar_council_state" required data-testid="ps-bcstate"></div>
+          </div>
+          <div class="grid grid-2">
+            <div class="form-group"><label>Experience (years)</label><input class="input" type="number" min="0" name="experience_years" data-testid="ps-exp"></div>
+            <div class="form-group"><label>Specialization</label><input class="input" name="specialization" data-testid="ps-spec"></div>
+          </div>
+          <div class="form-group"><label>PAN (optional)</label><input class="input" name="pan" data-testid="ps-pan"></div>
+          <div class="form-group"><label>Bar Council Certificate/ID (verification) *</label><input class="input" type="file" name="verification_doc" accept="image/*,application/pdf" required data-testid="ps-verification"></div>`;
+      } else if (role === 'law_firm') {
+        html = `
+          <div class="form-group"><label>Firm name *</label><input class="input" name="firm_name" required data-testid="ps-firm"></div>
+          <div class="grid grid-2">
+            <div class="form-group"><label>Website</label><input class="input" name="website" data-testid="ps-website"></div>
+            <div class="form-group"><label>Practice areas</label><input class="input" name="practice_areas" placeholder="Comma separated" data-testid="ps-practice"></div>
+          </div>
+          <div class="grid grid-2">
+            <div class="form-group"><label>GSTIN</label><input class="input" name="gstin" data-testid="ps-gstin"></div>
+            <div class="form-group"><label>PAN</label><input class="input" name="pan" data-testid="ps-pan"></div>
+          </div>
+          <div class="grid grid-2">
+            <div class="form-group"><label>CIN</label><input class="input" name="cin" data-testid="ps-cin"></div>
+            <div class="form-group"><label>LLPIN</label><input class="input" name="llpin" data-testid="ps-llpin"></div>
+          </div>
+          <div class="form-group"><label>Firm registration document *</label><input class="input" type="file" name="verification_doc" accept="image/*,application/pdf" required data-testid="ps-verification"></div>`;
+      }
+      roleFieldsEl.innerHTML = html;
+    }
+    const roleSelect = document.getElementById('role-select');
+    renderRoleFields(roleSelect.value);
+    roleSelect.addEventListener('change', () => renderRoleFields(roleSelect.value));
+
+    document.getElementById('ps-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = e.target.querySelector('button[type=submit]');
+      btn.disabled = true; btn.textContent = 'Saving...';
+      const fd = new FormData(e.target);
+      const role = fd.get('role');
+
+      // Upload verification doc if required
+      let doc_url = null;
+      const docFile = fd.get('verification_doc');
+      if (docFile && docFile.size) {
+        const ext = docFile.name.split('.').pop();
+        const path = `${profile.id}/${Date.now()}.${ext}`;
+        const { error: upErr } = await sb.storage.from('verificationdocuments').upload(path, docFile, { upsert: true });
+        if (upErr) { toast('Doc upload failed: ' + upErr.message, 'error'); btn.disabled = false; btn.textContent = 'Save & continue'; return; }
+        doc_url = path;
+      }
+
+      const patch = {
+        full_name: fd.get('full_name'),
+        username: fd.get('username') || null,
+        bio: fd.get('bio') || null,
+        role,
+        phone: fd.get('phone') || null,
+        date_of_birth: fd.get('date_of_birth') || null,
+        college: fd.get('college') || null,
+        course: fd.get('course') || null,
+        semester: fd.get('semester') || null,
+        bar_council_number: fd.get('bar_council_number') || null,
+        bar_council_state: fd.get('bar_council_state') || null,
+        experience_years: fd.get('experience_years') ? +fd.get('experience_years') : null,
+        specialization: fd.get('specialization') || null,
+        firm_name: fd.get('firm_name') || null,
+        website: fd.get('website') || null,
+        practice_areas: fd.get('practice_areas') ? String(fd.get('practice_areas')).split(',').map(s=>s.trim()).filter(Boolean) : null,
+        gstin: fd.get('gstin') || null,
+        cin: fd.get('cin') || null,
+        llpin: fd.get('llpin') || null,
+        pan: fd.get('pan') || null,
+        profile_completed: true,
+        verification_status: (role === 'general_public') ? 'none' : (doc_url ? 'pending' : 'none'),
+      };
+      const { error } = await sb.from('profiles').update(patch).eq('id', profile.id);
+      if (error) { toast(error.message, 'error'); btn.disabled = false; btn.textContent = 'Save & continue'; return; }
+
+      // Create verification request if applicable
+      if (role !== 'general_public' && doc_url) {
+        await sb.from('verification_requests').insert({
+          user_id: profile.id, role,
+          document_url: doc_url, document_type: docFile.type,
+          bar_council_number: patch.bar_council_number, bar_council_state: patch.bar_council_state,
+          firm_registration: patch.firm_name, gstin: patch.gstin, cin: patch.cin, llpin: patch.llpin, pan: patch.pan
+        });
+        await sb.from('notifications').insert({ user_id: profile.id, title: 'Verification submitted', body: 'Your verification is under review. You will be notified once approved.', type: 'verification' });
+      }
+      toast('Profile saved', 'success');
+      setTimeout(() => window.location.href = '/dashboard.html', 600);
+    });
+  </script>
+</body>
+</html>

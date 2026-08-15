@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Notifications · LegalLens</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Manrope:wght@400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div>
+      <div class="topbar" id="topbar"></div>
+      <main class="app-main" data-testid="notifications-main">
+        <div class="between mb-4">
+          <div><h1>Notifications</h1><p class="muted">Everything the platform pings you about</p></div>
+          <button id="mark-all" class="btn btn-secondary" data-testid="mark-all-read">Mark all read</button>
+        </div>
+        <div id="n-list" class="card"><div class="loader-full"><div class="spinner"></div></div></div>
+      </main>
+    </div>
+  </div>
+  <script type="module">
+    import { getSupabase, requireProfileCompleted, fmtDate } from '/assets/js/supabase-client.js';
+    import { renderShell } from '/assets/js/layout.js';
+    const profile = await requireProfileCompleted();
+    await renderShell({ active: '/notifications.html' });
+    const sb = await getSupabase();
+    async function load() {
+      const { data } = await sb.from('notifications').select('*').eq('user_id', profile.id).order('created_at',{ascending:false});
+      const el = document.getElementById('n-list');
+      el.innerHTML = !data || !data.length ? '<div class="empty muted">You are all caught up.</div>' : data.map(n=>`
+        <div class="lesson-row" data-id="${n.id}" data-testid="notif-item">
+          <span class="idx" style="background:${n.read ? 'var(--bg-elevated)' : 'var(--accent-teal)'};color:${n.read?'var(--text-secondary)':'#041210'}">🔔</span>
+          <div style="flex:1">
+            <div style="font-weight:600">${n.title}</div>
+            <div class="muted">${n.body || ''}</div>
+            <div class="muted" style="font-size:.75rem">${fmtDate(n.created_at)}</div>
+          </div>
+        </div>`).join('');
+      el.querySelectorAll('[data-id]').forEach(row => row.addEventListener('click', async () => {
+        await sb.from('notifications').update({ read: true }).eq('id', row.dataset.id);
+        load();
+      }));
+    }
+    document.getElementById('mark-all').addEventListener('click', async ()=>{
+      await sb.from('notifications').update({ read: true }).eq('user_id', profile.id).eq('read', false);
+      load();
+    });
+    load();
+  </script>
+</body>
+</html>

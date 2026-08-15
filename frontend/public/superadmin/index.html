@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>SuperAdmin · LegalLens</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Manrope:wght@400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div>
+      <div class="topbar" id="topbar"></div>
+      <main class="app-main" data-testid="superadmin-main">
+        <div id="body"><div class="loader-full"><div class="spinner"></div></div></div>
+      </main>
+    </div>
+  </div>
+  <script type="module">
+    import { getSupabase, requireProfileCompleted, toast, fmtDate } from '/assets/js/supabase-client.js';
+    import { renderShell } from '/assets/js/layout.js';
+    const profile = await requireProfileCompleted();
+    await renderShell({ active: '/superadmin/' });
+    const body = document.getElementById('body');
+    if (profile.role !== 'superadmin') {
+      body.innerHTML = `<div class="card card-lg text-center"><h2>Access denied</h2><p class="muted">SuperAdmin area is restricted.</p><a class="btn btn-primary" href="/dashboard.html">Back to dashboard</a></div>`;
+      throw 'nauth';
+    }
+    const sb = await getSupabase();
+
+    // Stats
+    const [u, c, e, v, ia] = await Promise.all([
+      sb.from('profiles').select('*',{count:'exact',head:true}),
+      sb.from('courses').select('*',{count:'exact',head:true}),
+      sb.from('enrollments').select('*',{count:'exact',head:true}),
+      sb.from('verification_requests').select('*',{count:'exact',head:true}).eq('status','pending'),
+      sb.from('instructor_applications').select('*',{count:'exact',head:true}).eq('status','pending'),
+    ]);
+
+    body.innerHTML = `
+      <h1>SuperAdmin</h1>
+      <div class="grid grid-4 mt-4">
+        <div class="card"><div class="muted">Users</div><h2>${u.count||0}</h2></div>
+        <div class="card"><div class="muted">Courses</div><h2>${c.count||0}</h2></div>
+        <div class="card"><div class="muted">Enrollments</div><h2>${e.count||0}</h2></div>
+        <div class="card" style="border-color:${v.count?'rgba(245,158,11,0.4)':'var(--border-subtle)'}"><div class="muted">Pending verifications</div><h2>${v.count||0}</h2></div>
+      </div>
+      <h2 class="mt-8">Verification requests</h2>
+      <div id="vr-list" class="mt-3"><div class="loader-full"><div class="spinner"></div></div></div>
+      <h2 class="mt-8">Instructor applications</h2>
+      <div id="ia-list" class="mt-3"><div class="loader-full"><div class="spinner"></div></div></div>`;
+
+    async function loadVR() {
+      const { data } = await sb.from('verification_requests').select('*, user:profiles(id,full_name,email,role)').eq('status','pending').order('created_at');
+      document.getElementById('vr-list').innerHTML = (data||[]).length ? data.map(r=>`
+        <div class="card mb-3">
+          <div class="between">
+            <div><div style="font-weight:600">${r.user?r.user.full_name:''} <span class="badge">${r.role.replace('_',' ')}</span></div><div class="muted" style="font-size:.83rem">${r.user?r.user.email:''} · ${fmtDate(r.created_at)}</div></div>
+            <div class="center gap-2">
+              <button class="btn btn-primary" data-approve="${r.id}" data-user="${r.user_id}" data-testid="approve-vr">Approve</button>
+              <button class="btn btn-secondary" data-reject="${r.id}" data-user="${r.user_id}" data-testid="reject-vr">Reject</button>
+            </div>
+          </div>
+          <div class="muted mt-2" style="font-size:.83rem">BC#: ${r.bar_council_number||'—'} · State: ${r.bar_council_state||'—'} · PAN: ${r.pan||'—'} · GSTIN: ${r.gstin||'—'}</div>
+        </div>`).join('') : '<div class="empty muted">No pending verifications</div>';
+      document.querySelectorAll('[data-approve]').forEach(b=>b.addEventListener('click', async ()=>{
+        await sb.from('verification_requests').update({ status:'approved', reviewer_id: profile.id, reviewed_at: new Date().toISOString() }).eq('id', b.dataset.approve);
+        await sb.from('profiles').update({ verification_status: 'approved' }).eq('id', b.dataset.user);
+        await sb.from('notifications').insert({ user_id: b.dataset.user, title: 'Verification approved', body:'You are now a verified professional.', type: 'verification' });
+        toast('Approved','success'); loadVR();
+      }));
+      document.querySelectorAll('[data-reject]').forEach(b=>b.addEventListener('click', async ()=>{
+        await sb.from('verification_requests').update({ status:'rejected', reviewer_id: profile.id, reviewed_at: new Date().toISOString() }).eq('id', b.dataset.reject);
+        await sb.from('profiles').update({ verification_status: 'rejected' }).eq('id', b.dataset.user);
+        await sb.from('notifications').insert({ user_id: b.dataset.user, title: 'Verification rejected', body:'Please update your details and resubmit.', type: 'verification' });
+        toast('Rejected','success'); loadVR();
+      }));
+    }
+    async function loadIA() {
+      const { data } = await sb.from('instructor_applications').select('*, user:profiles(id,full_name,email,role)').eq('status','pending').order('created_at');
+      document.getElementById('ia-list').innerHTML = (data||[]).length ? data.map(r=>`
+        <div class="card mb-3">
+          <div class="between">
+            <div><div style="font-weight:600">${r.user?r.user.full_name:''} <span class="badge">${r.expertise||''}</span></div><div class="muted" style="font-size:.83rem">${r.user?r.user.email:''} · ${fmtDate(r.created_at)}</div></div>
+            <div class="center gap-2">
+              <button class="btn btn-primary" data-appr-ia="${r.id}" data-user="${r.user_id}">Approve</button>
+              <button class="btn btn-secondary" data-rej-ia="${r.id}" data-user="${r.user_id}">Reject</button>
+            </div>
+          </div>
+          <p class="mt-2 muted">${r.motivation||''}</p>
+        </div>`).join('') : '<div class="empty muted">No pending applications</div>';
+      document.querySelectorAll('[data-appr-ia]').forEach(b=>b.addEventListener('click', async ()=>{
+        await sb.from('instructor_applications').update({ status:'approved', reviewer_id: profile.id, reviewed_at: new Date().toISOString() }).eq('id', b.dataset.apprIa);
+        await sb.from('profiles').update({ instructor_status: 'approved' }).eq('id', b.dataset.user);
+        await sb.from('notifications').insert({ user_id: b.dataset.user, title: 'Instructor application approved', body: 'You now have access to Instructor Studio.' });
+        loadIA();
+      }));
+      document.querySelectorAll('[data-rej-ia]').forEach(b=>b.addEventListener('click', async ()=>{
+        await sb.from('instructor_applications').update({ status:'rejected', reviewer_id: profile.id, reviewed_at: new Date().toISOString() }).eq('id', b.dataset.rejIa);
+        await sb.from('profiles').update({ instructor_status: 'rejected' }).eq('id', b.dataset.user);
+        await sb.from('notifications').insert({ user_id: b.dataset.user, title: 'Instructor application update', body: 'Your application was not approved this time. You may reapply.' });
+        loadIA();
+      }));
+    }
+    loadVR(); loadIA();
+  </script>
+</body>
+</html>

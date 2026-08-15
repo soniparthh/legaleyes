@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>LegalLens</title>
+  <meta http-equiv="refresh" content="0; url=/dashboard.html">
+  <script type="module">
+    import { getSession } from '/assets/js/supabase-client.js';
+    (async () => {
+      const s = await getSession();
+      window.location.replace(s ? '/dashboard.html' : '/login.html');
+    })();
+  </script>
+</head>
+<body></body>
+</html>

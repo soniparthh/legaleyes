@@ -47,6 +47,32 @@ def config():
     }
 
 
+class SignupBody(BaseModel):
+    email: str
+    password: str
+    full_name: str = ""
+    role: str = "general_public"
+
+
+@app.post("/api/signup")
+def signup(body: SignupBody):
+    """Public signup that auto-confirms the email (skip mail verification)."""
+    if body.role not in ("general_public","law_student","lawyer","law_firm"):
+        raise HTTPException(status_code=400, detail="invalid role")
+    sb = admin_client()
+    try:
+        res = sb.auth.admin.create_user({
+            "email": body.email,
+            "password": body.password,
+            "email_confirm": True,
+            "user_metadata": {"full_name": body.full_name, "role": body.role},
+        })
+        return {"user_id": res.user.id, "email": res.user.email}
+    except Exception as e:
+        msg = str(e)
+        raise HTTPException(status_code=400, detail=msg)
+
+
 class AdminCreateUser(BaseModel):
     email: str
     password: str

@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Login · LegalLens</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="auth-shell">
+    <div class="card card-lg auth-card">
+      <div class="brand">
+        <span class="brand-mark">LL</span>
+        <span class="brand-name">LegalLens</span>
+      </div>
+      <h2 class="auth-title">Welcome back</h2>
+      <p class="auth-sub">Sign in to continue to your legal workspace</p>
+      <form id="login-form" data-testid="login-form">
+        <div class="form-group">
+          <label>Email</label>
+          <input class="input" type="email" name="email" required autocomplete="email" data-testid="login-email">
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input class="input" type="password" name="password" required autocomplete="current-password" data-testid="login-password">
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" data-testid="login-submit">Sign in</button>
+      </form>
+      <div class="auth-alt">
+        <a href="#" id="forgot-link" data-testid="login-forgot">Forgot password?</a>
+      </div>
+      <div class="auth-alt">
+        <span class="muted">New here? </span><a href="/register.html" data-testid="login-register-link">Create an account</a>
+      </div>
+    </div>
+  </div>
+  <script type="module">
+    import { getSupabase, toast } from '/assets/js/supabase-client.js';
+    const form = document.getElementById('login-form');
+    form.addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = form.querySelector('button[type=submit]');
+      btn.disabled = true; btn.textContent = 'Signing in...';
+      const fd = new FormData(form);
+      const sb = await getSupabase();
+      const { data, error } = await sb.auth.signInWithPassword({ email: fd.get('email'), password: fd.get('password') });
+      if (error) { toast(error.message, 'error'); btn.disabled = false; btn.textContent = 'Sign in'; return; }
+      // Check profile completion
+      const { data: prof } = await sb.from('profiles').select('profile_completed').eq('id', data.user.id).maybeSingle();
+      window.location.href = prof && prof.profile_completed ? '/dashboard.html' : '/profile-setup.html';
+    });
+    document.getElementById('forgot-link').addEventListener('click', async (e) => {
+      e.preventDefault();
+      const email = form.email.value;
+      if (!email) return toast('Enter your email first', 'error');
+      const sb = await getSupabase();
+      const { error } = await sb.auth.resetPasswordForEmail(email);
+      toast(error ? error.message : 'Password reset link sent to your email', error ? 'error' : 'success');
+    });
+  </script>
+</body>
+</html>

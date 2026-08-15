@@ -1,0 +1,12 @@
+{
+  "cleanUrls": false,
+  "trailingSlash": true,
+  "rewrites": [
+    { "source": "/legallearn", "destination": "/legallearn/index.html" },
+    { "source": "/legalconnect", "destination": "/legalconnect/index.html" },
+    { "source": "/legaldesk", "destination": "/legaldesk/index.html" },
+    { "source": "/superadmin", "destination": "/superadmin/index.html" },
+    { "source": "/library", "destination": "/library/index.html" },
+    { "source": "/legaleyes", "destination": "/legaleyes/index.html" }
+  ]
+}

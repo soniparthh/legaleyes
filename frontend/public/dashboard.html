@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Dashboard · LegalLens</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Manrope:wght@400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div>
+      <div class="topbar" id="topbar"></div>
+      <main class="app-main" data-testid="dashboard-main">
+        <div class="between mb-6">
+          <div>
+            <h1 id="greeting">Welcome back</h1>
+            <p class="muted">Your unified legal workspace</p>
+          </div>
+        </div>
+
+        <div id="verification-banner"></div>
+
+        <section class="mb-6">
+          <div class="grid grid-2">
+            <a href="/legaleyes/" class="card card-lg card-hover module-card" data-testid="module-legaleyes" style="border-color: rgba(212,165,116,0.25)">
+              <span class="badge">Editorial News</span>
+              <h3 class="mt-3">LegalEyes</h3>
+              <p>Curated legal news, judgments and analysis. Existing module — opens in a new tab.</p>
+              <span class="btn btn-secondary">Open</span>
+            </a>
+            <a href="/legallearn/" class="card card-lg card-hover module-card" data-testid="module-legallearn">
+              <span class="badge badge-teal">Academic Learning</span>
+              <h3 class="mt-3">LegalLearn</h3>
+              <p>Courses, lessons, quizzes and certificates. Learn from expert instructors.</p>
+              <span class="btn btn-primary">Continue learning</span>
+            </a>
+            <a href="/legalconnect/" class="card card-lg card-hover module-card" data-testid="module-legalconnect">
+              <span class="badge">Professional Network</span>
+              <h3 class="mt-3">LegalConnect</h3>
+              <p>Connect with lawyers, law firms and students. Post updates, find jobs, message peers.</p>
+              <span class="btn btn-secondary">Open platform</span>
+            </a>
+            <a href="/legaldesk/" class="card card-lg card-hover module-card" data-testid="module-legaldesk">
+              <span class="badge">AI Assistant</span>
+              <h3 class="mt-3">LegalDesk</h3>
+              <p>AI-powered research assistant with document context. Ask questions, upload files, get answers.</p>
+              <span class="btn btn-secondary">New chat</span>
+            </a>
+          </div>
+        </section>
+
+        <section class="grid" style="grid-template-columns: 2fr 1fr;">
+          <div class="card">
+            <h3>Continue where you left off</h3>
+            <div id="continue-list" class="mt-4"><div class="loader-full"><div class="spinner"></div></div></div>
+          </div>
+          <div class="card">
+            <h3>Recent notifications</h3>
+            <div id="recent-notif" class="mt-4"><div class="loader-full"><div class="spinner"></div></div></div>
+          </div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <script type="module">
+    import { getSupabase, requireProfileCompleted, fmtDate } from '/assets/js/supabase-client.js';
+    import { renderShell } from '/assets/js/layout.js';
+
+    const profile = await requireProfileCompleted();
+    await renderShell({ active: '/dashboard.html' });
+    document.getElementById('greeting').textContent = `Welcome back, ${(profile.full_name || '').split(' ')[0] || 'there'}`;
+
+    // Verification banner
+    const vb = document.getElementById('verification-banner');
+    if (profile.role !== 'general_public') {
+      if (profile.verification_status === 'pending') vb.innerHTML = `<div class="alert alert-warn" data-testid="verification-banner">🕒 Your ${profile.role.replace('_',' ')} verification is under review.</div>`;
+      else if (profile.verification_status === 'rejected') vb.innerHTML = `<div class="alert alert-warn" data-testid="verification-banner">Your verification was rejected. <a href="/profile-setup.html">Update &amp; resubmit</a>.</div>`;
+      else if (profile.verification_status === 'approved') vb.innerHTML = `<div class="alert alert-info" data-testid="verification-banner">✓ Verified ${profile.role.replace('_',' ')}</div>`;
+    }
+
+    const sb = await getSupabase();
+
+    // Continue learning list
+    const contEl = document.getElementById('continue-list');
+    const { data: enrolls } = await sb.from('enrollments').select('id, progress_percent, course:courses(id,title,slug,cover_url,category:categories(name))').eq('user_id', profile.id).order('created_at', { ascending: false }).limit(4);
+    if (!enrolls || !enrolls.length) {
+      contEl.innerHTML = `<div class="empty"><p>No enrollments yet.</p><a class="btn btn-primary" href="/legallearn/">Browse courses</a></div>`;
+    } else {
+      contEl.innerHTML = enrolls.map(e => `
+        <a class="lesson-row" href="/legallearn/course.html?slug=${e.course.slug}">
+          <span class="idx">→</span>
+          <div style="flex:1">
+            <div style="font-weight:600">${e.course.title}</div>
+            <div class="muted" style="font-size:.83rem">${e.course.category ? e.course.category.name : 'Course'} · ${e.progress_percent}%</div>
+            <div class="progress mt-2"><span style="width:${e.progress_percent}%"></span></div>
+          </div>
+        </a>
+      `).join('');
+    }
+
+    // Notifications
+    const nEl = document.getElementById('recent-notif');
+    const { data: notifs } = await sb.from('notifications').select('*').eq('user_id', profile.id).order('created_at', { ascending: false }).limit(5);
+    if (!notifs || !notifs.length) {
+      nEl.innerHTML = `<div class="empty muted">No notifications</div>`;
+    } else {
+      nEl.innerHTML = notifs.map(n => `<div class="lesson-row" style="cursor:default"><span class="idx">🔔</span><div style="flex:1"><div style="font-weight:600">${n.title}</div><div class="muted" style="font-size:.83rem">${n.body || ''}</div><div class="muted" style="font-size:.75rem">${fmtDate(n.created_at)}</div></div></div>`).join('');
+    }
+  </script>
+</body>
+</html>

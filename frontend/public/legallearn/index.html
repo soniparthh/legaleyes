@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>LegalLearn · LegalLens</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Manrope:wght@400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div>
+      <div class="topbar" id="topbar"></div>
+      <main class="app-main" data-testid="ll-home">
+        <div class="between mb-6">
+          <div>
+            <h1>LegalLearn</h1>
+            <p class="muted">Master the law, one course at a time</p>
+          </div>
+          <div class="center gap-3">
+            <a class="btn btn-secondary" href="/library/" data-testid="ll-library-btn">Library</a>
+            <a id="instructor-btn" class="btn btn-secondary" href="/legallearn/instructor-studio.html" data-testid="ll-instructor-btn">Instructor Studio</a>
+          </div>
+        </div>
+
+        <section class="mb-6">
+          <h2>Categories</h2>
+          <div id="cats" class="grid grid-4 mt-3"><div class="loader-full"><div class="spinner"></div></div></div>
+        </section>
+
+        <section>
+          <div class="between"><h2>Featured courses</h2><input id="q" class="input" style="max-width:260px" placeholder="Search courses..." data-testid="ll-search"></div>
+          <div id="courses" class="grid grid-3 mt-3"><div class="loader-full"><div class="spinner"></div></div></div>
+        </section>
+      </main>
+    </div>
+  </div>
+  <script type="module">
+    import { getSupabase, requireProfileCompleted } from '/assets/js/supabase-client.js';
+    import { renderShell } from '/assets/js/layout.js';
+    const profile = await requireProfileCompleted();
+    await renderShell({ active: '/legallearn/' });
+    const sb = await getSupabase();
+
+    // Instructor button visibility
+    const ib = document.getElementById('instructor-btn');
+    if (!['lawyer','law_firm','instructor','superadmin'].includes(profile.role)) ib.style.display = 'none';
+
+    // Categories
+    const { data: cats } = await sb.from('categories').select('*').order('sort_order');
+    document.getElementById('cats').innerHTML = (cats||[]).map(c => `
+      <a class="card card-hover" href="/legallearn/courses.html?cat=${c.slug}" data-testid="cat-${c.slug}">
+        <div style="font-size:1.6rem">${{'scale-balanced':'⚖️','gavel':'🔨','file-contract':'📜','building':'🏢','lightbulb':'💡','users':'👥','shield':'🛡️','coins':'🪙'}[c.icon]||'📘'}</div>
+        <h3 class="mt-2">${c.name}</h3>
+        <p class="muted" style="font-size:.85rem">${c.description||''}</p>
+      </a>`).join('');
+
+    // Courses
+    async function loadCourses(q='') {
+      let query = sb.from('courses').select('id,title,slug,description,cover_url,level,duration_minutes,category:categories(name,slug)').eq('status','published').order('created_at',{ascending:false});
+      if (q) query = query.ilike('title', `%${q}%`);
+      const { data } = await query;
+      document.getElementById('courses').innerHTML = (data||[]).map(c=>`
+        <a class="card course-card card-hover" href="/legallearn/course.html?slug=${c.slug}" data-testid="course-${c.slug}">
+          <div class="cover"><img src="${c.cover_url}" alt="${c.title}"></div>
+          <div class="body">
+            <span class="badge">${c.category ? c.category.name : ''}</span>
+            <h3 class="mt-2">${c.title}</h3>
+            <p class="muted" style="font-size:.85rem">${(c.description||'').slice(0,90)}${(c.description||'').length>90?'…':''}</p>
+            <div class="muted mt-2" style="font-size:.78rem">${c.level} · ${c.duration_minutes} min</div>
+          </div>
+        </a>`).join('') || '<div class="empty">No courses yet</div>';
+    }
+    await loadCourses();
+    document.getElementById('q').addEventListener('input', (e)=>loadCourses(e.target.value.trim()));
+  </script>
+</body>
+</html>

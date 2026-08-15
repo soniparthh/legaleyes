@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Lesson · LegalLearn</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Manrope:wght@400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div>
+      <div class="topbar" id="topbar"></div>
+      <main class="app-main" data-testid="ll-lesson">
+        <div id="body"><div class="loader-full"><div class="spinner"></div></div></div>
+      </main>
+    </div>
+  </div>
+  <script type="module">
+    import { getSupabase, requireProfileCompleted, toast } from '/assets/js/supabase-client.js';
+    import { renderShell } from '/assets/js/layout.js';
+    const profile = await requireProfileCompleted();
+    await renderShell({ active: '/legallearn/' });
+    const sb = await getSupabase();
+    const p = new URLSearchParams(location.search);
+    const id = p.get('id'), slug = p.get('course');
+    const { data: lesson } = await sb.from('lessons').select('*, course:courses(id,title,slug)').eq('id', id).maybeSingle();
+    if (!lesson) { document.getElementById('body').innerHTML = '<div class="empty">Lesson not found</div>'; throw 'nf'; }
+    const { data: siblings } = await sb.from('lessons').select('id,title,sort_order').eq('course_id', lesson.course.id).order('sort_order');
+    const idx = siblings.findIndex(x=>x.id===id);
+    const prev = siblings[idx-1], next = siblings[idx+1];
+    const { data: prog } = await sb.from('lesson_progress').select('*').eq('user_id', profile.id).eq('lesson_id', id).maybeSingle();
+
+    document.getElementById('body').innerHTML = `
+      <a class="muted" href="/legallearn/course.html?slug=${slug}">← ${lesson.course.title}</a>
+      <h1 class="mt-2">${lesson.title}</h1>
+      <p class="muted">${lesson.description||''}</p>
+      <div class="video-wrap mt-4"><iframe src="${lesson.video_url}" allowfullscreen></iframe></div>
+      <div class="between mt-4">
+        ${prev?`<a class="btn btn-secondary" href="/legallearn/lesson.html?id=${prev.id}&course=${slug}" data-testid="lesson-prev">← ${prev.title}</a>`:'<span></span>'}
+        <button id="mark-done" class="btn btn-primary" data-testid="lesson-mark-done">${prog && prog.completed ? '✓ Completed' : 'Mark as done'}</button>
+        ${next?`<a class="btn btn-secondary" href="/legallearn/lesson.html?id=${next.id}&course=${slug}" data-testid="lesson-next">${next.title} →</a>`:`<a class="btn btn-primary" href="/legallearn/course.html?slug=${slug}">Back to course</a>`}
+      </div>
+      ${lesson.notes_url ? `<div class="card mt-4"><h3>Notes</h3><a class="btn btn-secondary" href="${lesson.notes_url}" target="_blank">Download notes</a></div>`:''}
+    `;
+
+    document.getElementById('mark-done').addEventListener('click', async ()=>{
+      await sb.from('lesson_progress').upsert({ user_id: profile.id, lesson_id: id, completed: true }, { onConflict: 'user_id,lesson_id' });
+      // Recompute course progress
+      const { data: all } = await sb.from('lesson_progress').select('completed').eq('user_id', profile.id).in('lesson_id', siblings.map(s=>s.id));
+      const done = (all||[]).filter(x=>x.completed).length;
+      const pct = Math.round(100*done/siblings.length);
+      await sb.from('enrollments').upsert({ user_id: profile.id, course_id: lesson.course.id, progress_percent: pct, completed_at: pct===100 ? new Date().toISOString() : null }, { onConflict: 'user_id,course_id' });
+      toast('Progress saved', 'success');
+      setTimeout(()=>location.reload(), 500);
+    });
+  </script>
+</body>
+</html>

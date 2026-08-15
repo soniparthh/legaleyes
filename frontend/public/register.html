@@ -1,0 +1,72 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Create account · LegalLens</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600;9..144,700&family=Manrope:wght@400;500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+</head>
+<body>
+  <div class="auth-shell">
+    <div class="card card-lg auth-card">
+      <div class="brand">
+        <span class="brand-mark">LL</span>
+        <span class="brand-name">LegalLens</span>
+      </div>
+      <h2 class="auth-title">Create your account</h2>
+      <p class="auth-sub">Join a platform built for the legal community</p>
+      <form id="reg-form" data-testid="register-form">
+        <div class="form-group">
+          <label>Full name</label>
+          <input class="input" name="full_name" required data-testid="register-fullname">
+        </div>
+        <div class="form-group">
+          <label>Email</label>
+          <input class="input" type="email" name="email" required data-testid="register-email">
+        </div>
+        <div class="form-group">
+          <label>Password</label>
+          <input class="input" type="password" name="password" required minlength="6" data-testid="register-password">
+        </div>
+        <div class="form-group">
+          <label>I am a…</label>
+          <select class="select" name="role" required data-testid="register-role">
+            <option value="general_public">General public</option>
+            <option value="law_student">Law student</option>
+            <option value="lawyer">Lawyer</option>
+            <option value="law_firm">Law firm</option>
+          </select>
+          <div class="muted mt-2">Instructor accounts are granted after approval. SuperAdmin is created manually.</div>
+        </div>
+        <button class="btn btn-primary btn-block" type="submit" data-testid="register-submit">Create account</button>
+      </form>
+      <div class="auth-alt">
+        <span class="muted">Already have an account? </span><a href="/login.html" data-testid="register-login-link">Sign in</a>
+      </div>
+    </div>
+  </div>
+  <script type="module">
+    import { getSupabase, toast } from '/assets/js/supabase-client.js';
+    document.getElementById('reg-form').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const btn = e.target.querySelector('button[type=submit]');
+      btn.disabled = true; btn.textContent = 'Creating account...';
+      const fd = new FormData(e.target);
+      const email = fd.get('email'), password = fd.get('password');
+      // 1) auto-confirmed signup via backend
+      const r = await fetch('/api/signup', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ email, password, full_name: fd.get('full_name'), role: fd.get('role') }) });
+      const out = await r.json();
+      if (!r.ok) { toast(out.detail || 'Signup failed', 'error'); btn.disabled = false; btn.textContent = 'Create account'; return; }
+      // 2) sign in
+      const sb = await getSupabase();
+      const { error } = await sb.auth.signInWithPassword({ email, password });
+      if (error) { toast(error.message, 'error'); btn.disabled = false; btn.textContent = 'Create account'; return; }
+      toast('Account created', 'success');
+      window.location.href = '/profile-setup.html';
+    });
+  </script>
+</body>
+</html>
