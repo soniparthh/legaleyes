@@ -70,3 +70,24 @@ User provided 37 authoritative Markdown spec files (00–36) defining LegalLens:
 - Supabase project must remain within Emergent's allowed traffic
 - Supabase JWT keys rotated → must update `/app/backend/.env` (SUPABASE_ANON_KEY, SUPABASE_SERVICE_KEY)
 - LegalEyes will be a *separate* Supabase project when the user hands it over
+
+## Phase 2 update (15 Aug 2026)
+Delivered on top of Phase 1:
+- **Verification Reviewer (DONE)**: SuperAdmin now sees a "View document" button on every pending verification. Clicking opens a modal that fetches a 5-minute signed URL from `/api/verification/doc-url` (backend verifies caller is superadmin via their Supabase JWT, then uses service_role to sign the URL). Images render inline, PDFs render in `<iframe>`.
+- **Lesson Builder (DONE)**: New `/legallearn/course-editor.html?id=...` page. From Instructor Studio, clicking "Manage" opens the editor with:
+  - Course details form (title, description, category, level, duration, cover)
+  - Lessons list with Add / Edit / Delete (title, description, video URL, notes URL, duration, order)
+  - Quiz builder (add/remove questions, 4 options, radio-pick correct answer, passing score)
+  - Publish / Unpublish toggle
+  - "Preview" link opens the live course page
+  - Existing seeded course "Fundamentals of the Indian Constitution" and new "Contract Law Essentials 2026" are both editable through this UI.
+- **Gemini AI + RAG in LegalDesk (DONE)**: Backend `/api/chat/stream` (SSE) verifies user JWT via Supabase Auth Admin, loads recent history + user's uploaded doc content, calls Gemini 3.5 Flash via emergentintegrations, streams tokens to the browser and persists the final answer to `chat_messages`. `/api/chat/upload` extracts text from uploaded PDF/TXT/MD, saves to `chat_documents` (private, RLS) + `chatuploads` storage bucket. Frontend renders a `📎` attach button, doc chips + a typing indicator. Verified: Gemini correctly quoted a private case note's exact case number.
+
+## New tables / policies
+- `chat_documents(id, user_id, conversation_id, filename, mime_type, size_bytes, storage_path, content_text)`
+- Storage RLS policies for `verificationdocuments` (owner + superadmin read), `chatuploads` (owner-only), `resumes` (owner + superadmin), `avatars`/`covers` (owner write), instructor content buckets (approved instructors + superadmin write)
+- Fix: superadmin can now insert into `courses` even without `instructor_status=approved`
+- Verification/instructor list queries use disambiguated FK: `profiles!verification_requests_user_id_fkey`
+
+## Emergent integrations
+- `EMERGENT_LLM_KEY` used, model: `gemini-3.5-flash` (configurable via `GEMINI_MODEL` env)

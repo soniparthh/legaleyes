@@ -1,0 +1,239 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Course editor · LegalLens</title>
+  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Manrope:wght@400..700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/assets/css/app.css">
+  <style>
+    dialog { background: var(--bg-panel); color: var(--text-primary); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); padding: 24px; max-width: 620px; width: 92%; }
+    dialog::backdrop { background: rgba(0,0,0,0.7); backdrop-filter: blur(4px); }
+    .qrow { border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); padding: 12px; margin-bottom: 10px; background: var(--bg-panel); }
+    .qrow input.opt { margin-bottom: 6px; }
+  </style>
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar"></aside>
+    <div>
+      <div class="topbar" id="topbar"></div>
+      <main class="app-main" data-testid="course-editor">
+        <div id="body"><div class="loader-full"><div class="spinner"></div></div></div>
+      </main>
+    </div>
+  </div>
+  <script type="module">
+    import { getSupabase, requireProfileCompleted, toast } from '/assets/js/supabase-client.js';
+    import { renderShell } from '/assets/js/layout.js';
+    const profile = await requireProfileCompleted();
+    await renderShell({ active: '/legallearn/' });
+    const sb = await getSupabase();
+    const cid = new URLSearchParams(location.search).get('id');
+    if (!cid) { document.getElementById('body').innerHTML='<div class="empty">No course</div>'; throw 'nc'; }
+
+    async function loadAll() {
+      const { data: course, error } = await sb.from('courses').select('*').eq('id', cid).maybeSingle();
+      if (error) { document.getElementById('body').innerHTML=`<div class="empty">Error: ${error.message}</div>`; return; }
+      if (!course) { document.getElementById('body').innerHTML='<div class="empty">Course not found or no permission.</div>'; return; }
+      if (course.instructor_id !== profile.id && profile.role !== 'superadmin') { document.getElementById('body').innerHTML='<div class="empty">You cannot edit this course.</div>'; return; }
+      const [{ data: lessons }, { data: quizzes }, { data: cats }] = await Promise.all([
+        sb.from('lessons').select('*').eq('course_id', cid).order('sort_order'),
+        sb.from('quizzes').select('*').eq('course_id', cid).order('created_at'),
+        sb.from('categories').select('id,name').order('sort_order'),
+      ]);
+
+      document.getElementById('body').innerHTML = `
+        <a class="muted" href="/legallearn/instructor-studio.html">← Instructor Studio</a>
+        <div class="between mt-2 mb-4">
+          <div><h1>${course.title}</h1><p class="muted">Manage lessons, quiz and publish</p></div>
+          <div class="center gap-2">
+            <button id="toggle-publish" class="btn ${course.status==='published'?'btn-secondary':'btn-primary'}" data-testid="toggle-publish">${course.status==='published'?'Unpublish':'Publish'}</button>
+            <a class="btn btn-ghost" href="/legallearn/course.html?slug=${course.slug}" target="_blank">Preview</a>
+          </div>
+        </div>
+
+        <div class="grid" style="grid-template-columns: 1.4fr 1fr;">
+          <div>
+            <div class="card mb-4">
+              <div class="between mb-3"><h3 style="margin:0">Lessons (${(lessons||[]).length})</h3><button id="new-lesson" class="btn btn-primary" data-testid="new-lesson-btn">+ Add lesson</button></div>
+              <div id="lessons-list">${(lessons||[]).map((l,i)=>`
+                <div class="lesson-row" data-testid="lesson-row-${i+1}">
+                  <span class="idx">${i+1}</span>
+                  <div style="flex:1"><div style="font-weight:600">${l.title}</div><div class="muted" style="font-size:.8rem">${l.duration_minutes||0} min · ${l.video_url?'video':'no video'}</div></div>
+                  <button class="btn btn-ghost" data-edit-lesson="${l.id}">Edit</button>
+                  <button class="btn btn-ghost" data-del-lesson="${l.id}">🗑</button>
+                </div>`).join('') || '<div class="empty muted">No lessons yet</div>'}</div>
+            </div>
+            <div class="card">
+              <div class="between mb-3"><h3 style="margin:0">Quiz</h3>${(quizzes||[]).length===0 ? `<button id="new-quiz" class="btn btn-primary" data-testid="new-quiz-btn">+ Create quiz</button>`:`<button id="edit-quiz" class="btn btn-secondary" data-quiz="${quizzes[0].id}" data-testid="edit-quiz-btn">Edit quiz</button>`}</div>
+              ${(quizzes||[]).length ? `<div class="muted">${quizzes[0].title} · ${(quizzes[0].questions||[]).length} questions · passing ${quizzes[0].passing_score}%</div>` : '<div class="empty muted">No quiz yet — add one to allow certification.</div>'}
+            </div>
+          </div>
+          <aside>
+            <div class="card">
+              <h3>Course details</h3>
+              <form id="details-form" class="mt-3">
+                <div class="form-group"><label>Title</label><input class="input" name="title" value="${(course.title||'').replace(/"/g,'&quot;')}" required></div>
+                <div class="form-group"><label>Description</label><textarea class="textarea" name="description">${course.description||''}</textarea></div>
+                <div class="form-group"><label>Category</label><select class="select" name="category_id">${(cats||[]).map(c=>`<option value="${c.id}" ${c.id===course.category_id?'selected':''}>${c.name}</option>`).join('')}</select></div>
+                <div class="grid grid-2">
+                  <div class="form-group"><label>Level</label><select class="select" name="level">${['beginner','intermediate','advanced'].map(l=>`<option ${l===course.level?'selected':''}>${l}</option>`).join('')}</select></div>
+                  <div class="form-group"><label>Duration (min)</label><input class="input" type="number" name="duration_minutes" value="${course.duration_minutes||0}"></div>
+                </div>
+                <div class="form-group"><label>Cover URL</label><input class="input" name="cover_url" value="${course.cover_url||''}"></div>
+                <button class="btn btn-primary btn-block" type="submit" data-testid="save-details">Save details</button>
+              </form>
+            </div>
+          </aside>
+        </div>
+
+        <dialog id="lesson-dialog">
+          <h2 id="lesson-dlg-title">Add lesson</h2>
+          <form id="lesson-form">
+            <input type="hidden" name="id">
+            <div class="form-group"><label>Title *</label><input class="input" name="title" required></div>
+            <div class="form-group"><label>Description</label><textarea class="textarea" name="description"></textarea></div>
+            <div class="form-group"><label>Video URL (YouTube embed or MP4)</label><input class="input" name="video_url" placeholder="https://www.youtube.com/embed/..."></div>
+            <div class="form-group"><label>Notes URL</label><input class="input" name="notes_url" placeholder="https://..."></div>
+            <div class="grid grid-2">
+              <div class="form-group"><label>Duration (min)</label><input class="input" type="number" min="0" name="duration_minutes" value="10"></div>
+              <div class="form-group"><label>Order</label><input class="input" type="number" min="0" name="sort_order" value="0"></div>
+            </div>
+            <div class="center gap-2 mt-4" style="justify-content:flex-end"><button type="button" data-close class="btn btn-ghost">Cancel</button><button class="btn btn-primary" type="submit" data-testid="save-lesson">Save lesson</button></div>
+          </form>
+        </dialog>
+
+        <dialog id="quiz-dialog" style="max-width:760px">
+          <h2>Quiz builder</h2>
+          <form id="quiz-form">
+            <input type="hidden" name="id">
+            <div class="grid grid-2">
+              <div class="form-group"><label>Title</label><input class="input" name="title" value="Quiz" required></div>
+              <div class="form-group"><label>Passing score (%)</label><input class="input" type="number" min="0" max="100" name="passing_score" value="70"></div>
+            </div>
+            <div id="q-list" class="mt-2"></div>
+            <button type="button" id="add-q" class="btn btn-secondary" data-testid="add-question">+ Add question</button>
+            <div class="center gap-2 mt-4" style="justify-content:flex-end"><button type="button" data-close class="btn btn-ghost">Cancel</button><button class="btn btn-primary" type="submit" data-testid="save-quiz">Save quiz</button></div>
+          </form>
+        </dialog>`;
+
+      // Save details
+      document.getElementById('details-form').addEventListener('submit', async (e)=>{
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const { error } = await sb.from('courses').update({
+          title: fd.get('title'), description: fd.get('description'),
+          category_id: fd.get('category_id') || null, level: fd.get('level'),
+          duration_minutes: +fd.get('duration_minutes'), cover_url: fd.get('cover_url')
+        }).eq('id', cid);
+        toast(error ? error.message : 'Saved', error ? 'error' : 'success');
+        if (!error) loadAll();
+      });
+
+      // Publish toggle
+      document.getElementById('toggle-publish').addEventListener('click', async ()=>{
+        const newStatus = course.status === 'published' ? 'draft' : 'published';
+        await sb.from('courses').update({ status: newStatus }).eq('id', cid);
+        toast(newStatus === 'published' ? 'Published' : 'Unpublished','success');
+        loadAll();
+      });
+
+      // ===== Lesson dialog =====
+      const ldlg = document.getElementById('lesson-dialog');
+      ldlg.querySelector('[data-close]').addEventListener('click', ()=>ldlg.close());
+      document.getElementById('new-lesson').addEventListener('click', ()=>{
+        ldlg.querySelector('#lesson-dlg-title').textContent = 'Add lesson';
+        ldlg.querySelector('form').reset();
+        ldlg.querySelector('[name=id]').value = '';
+        ldlg.querySelector('[name=sort_order]').value = ((lessons||[]).length);
+        ldlg.showModal();
+      });
+      document.querySelectorAll('[data-edit-lesson]').forEach(b=>b.addEventListener('click', ()=>{
+        const l = lessons.find(x=>x.id===b.dataset.editLesson); if (!l) return;
+        ldlg.querySelector('#lesson-dlg-title').textContent = 'Edit lesson';
+        const f = ldlg.querySelector('form');
+        f.reset();
+        f.id.value = l.id; f.title.value = l.title; f.description.value = l.description||'';
+        f.video_url.value = l.video_url||''; f.notes_url.value = l.notes_url||'';
+        f.duration_minutes.value = l.duration_minutes||0; f.sort_order.value = l.sort_order||0;
+        ldlg.showModal();
+      }));
+      document.querySelectorAll('[data-del-lesson]').forEach(b=>b.addEventListener('click', async ()=>{
+        if (!confirm('Delete this lesson?')) return;
+        await sb.from('lessons').delete().eq('id', b.dataset.delLesson);
+        toast('Deleted','success'); loadAll();
+      }));
+      ldlg.querySelector('form').addEventListener('submit', async (e)=>{
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const row = { course_id: cid, title: fd.get('title'), description: fd.get('description'), video_url: fd.get('video_url'), notes_url: fd.get('notes_url'), duration_minutes: +fd.get('duration_minutes'), sort_order: +fd.get('sort_order') };
+        const id = fd.get('id');
+        const { error } = id ? await sb.from('lessons').update(row).eq('id', id) : await sb.from('lessons').insert(row);
+        toast(error ? error.message : 'Saved', error ? 'error' : 'success');
+        if (!error) { ldlg.close(); loadAll(); }
+      });
+
+      // ===== Quiz dialog =====
+      const qdlg = document.getElementById('quiz-dialog');
+      qdlg.querySelectorAll('[data-close]').forEach(b=>b.addEventListener('click', ()=>qdlg.close()));
+      const qListEl = document.getElementById('q-list');
+      function qRow(i, q = { q:'', options:['','','',''], answer:0 }) {
+        return `
+          <div class="qrow" data-i="${i}">
+            <div class="between mb-2"><strong>Question ${i+1}</strong><button type="button" class="btn btn-ghost" data-del-q="${i}">✕</button></div>
+            <input class="input mb-2" placeholder="Question text" data-q-text value="${(q.q||'').replace(/"/g,'&quot;')}">
+            ${(q.options||['','','','']).map((o,j)=>`
+              <div class="center gap-2 mb-1">
+                <input type="radio" name="ans-${i}" ${q.answer===j?'checked':''} data-q-ans="${j}">
+                <input class="input opt" placeholder="Option ${j+1}" data-q-opt="${j}" value="${(o||'').replace(/"/g,'&quot;')}">
+              </div>`).join('')}
+          </div>`;
+      }
+      function renderQuestions(qs) {
+        qListEl.innerHTML = qs.map((q,i)=>qRow(i,q)).join('') || '<div class="empty muted">No questions yet. Click "Add question".</div>';
+        qListEl.querySelectorAll('[data-del-q]').forEach(b=>b.addEventListener('click', ()=>{ const qs2 = collectQuestions(); qs2.splice(+b.dataset.delQ, 1); renderQuestions(qs2); }));
+      }
+      function collectQuestions() {
+        const out = [];
+        qListEl.querySelectorAll('.qrow').forEach(row=>{
+          const qText = row.querySelector('[data-q-text]').value.trim();
+          const opts = Array.from(row.querySelectorAll('[data-q-opt]')).map(i=>i.value.trim());
+          const ansEl = row.querySelector('[data-q-ans]:checked') || row.querySelector('[data-q-ans]');
+          const ans = ansEl ? +ansEl.dataset.qAns : 0;
+          out.push({ q: qText, options: opts, answer: ans });
+        });
+        return out;
+      }
+      function openQuiz(existing) {
+        const f = qdlg.querySelector('form');
+        f.reset();
+        f.id.value = existing?.id || '';
+        f.title.value = existing?.title || 'Quiz';
+        f.passing_score.value = existing?.passing_score ?? 70;
+        renderQuestions(existing?.questions?.length ? existing.questions : [{q:'',options:['','','',''],answer:0}]);
+        qdlg.showModal();
+      }
+      document.getElementById('add-q').addEventListener('click', ()=>{
+        const qs = collectQuestions();
+        qs.push({q:'',options:['','','',''],answer:0});
+        renderQuestions(qs);
+      });
+      if (document.getElementById('new-quiz')) document.getElementById('new-quiz').addEventListener('click', ()=>openQuiz(null));
+      if (document.getElementById('edit-quiz')) document.getElementById('edit-quiz').addEventListener('click', ()=>openQuiz(quizzes[0]));
+      qdlg.querySelector('form').addEventListener('submit', async (e)=>{
+        e.preventDefault();
+        const fd = new FormData(e.target);
+        const qs = collectQuestions().filter(q=>q.q);
+        if (!qs.length) return toast('Add at least one question','error');
+        const row = { course_id: cid, title: fd.get('title'), passing_score: +fd.get('passing_score'), questions: qs };
+        const id = fd.get('id');
+        const { error } = id ? await sb.from('quizzes').update(row).eq('id', id) : await sb.from('quizzes').insert(row);
+        toast(error ? error.message : 'Quiz saved', error ? 'error' : 'success');
+        if (!error) { qdlg.close(); loadAll(); }
+      });
+    }
+    loadAll();
+  </script>
+</body>
+</html>

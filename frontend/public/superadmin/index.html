@@ -6,6 +6,13 @@
   <title>SuperAdmin · LegalLens</title>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Manrope:wght@400..700&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/assets/css/app.css">
+  <style>
+    dialog { background: var(--bg-panel); color: var(--text-primary); border: 1px solid var(--border-strong); border-radius: var(--radius-lg); padding: 0; max-width: 900px; width: 92%; }
+    dialog::backdrop { background: rgba(0,0,0,0.7); backdrop-filter: blur(4px); }
+    .dlg-hd { padding: 16px 22px; border-bottom: 1px solid var(--border-subtle); display: flex; justify-content: space-between; align-items: center; }
+    .dlg-bd { padding: 22px; max-height: 70vh; overflow: auto; }
+    .doc-frame { width: 100%; height: 60vh; border: 1px solid var(--border-subtle); border-radius: var(--radius-sm); background: white; }
+  </style>
 </head>
 <body>
   <div class="app-shell">
@@ -28,8 +35,9 @@
       throw 'nauth';
     }
     const sb = await getSupabase();
+    const session = (await sb.auth.getSession()).data.session;
+    const AUTH = { 'Authorization': `Bearer ${session.access_token}` };
 
-    // Stats
     const [u, c, e, v, ia] = await Promise.all([
       sb.from('profiles').select('*',{count:'exact',head:true}),
       sb.from('courses').select('*',{count:'exact',head:true}),
@@ -49,21 +57,47 @@
       <h2 class="mt-8">Verification requests</h2>
       <div id="vr-list" class="mt-3"><div class="loader-full"><div class="spinner"></div></div></div>
       <h2 class="mt-8">Instructor applications</h2>
-      <div id="ia-list" class="mt-3"><div class="loader-full"><div class="spinner"></div></div></div>`;
+      <div id="ia-list" class="mt-3"><div class="loader-full"><div class="spinner"></div></div></div>
+      <dialog id="doc-dialog">
+        <div class="dlg-hd"><h2 id="doc-title" style="margin:0">Document</h2><button id="doc-close" class="btn btn-ghost">Close</button></div>
+        <div class="dlg-bd"><div id="doc-body"><div class="loader-full"><div class="spinner"></div></div></div></div>
+      </dialog>`;
+
+    const docDialog = document.getElementById('doc-dialog');
+    document.getElementById('doc-close').addEventListener('click', ()=>docDialog.close());
+
+    async function viewDoc(path, title) {
+      document.getElementById('doc-title').textContent = title || 'Document';
+      document.getElementById('doc-body').innerHTML = '<div class="loader-full"><div class="spinner"></div></div>';
+      docDialog.showModal();
+      try {
+        const r = await fetch(`/api/verification/doc-url?path=${encodeURIComponent(path)}`, { headers: AUTH });
+        const j = await r.json();
+        if (!r.ok || !j.url) throw new Error(j.detail || 'failed');
+        const isPdf = /\.pdf(\?|$)/i.test(path) || /\.pdf/i.test(j.url);
+        document.getElementById('doc-body').innerHTML = isPdf
+          ? `<iframe class="doc-frame" src="${j.url}"></iframe>`
+          : `<img src="${j.url}" style="max-width:100%;max-height:60vh;display:block;margin:0 auto;border-radius:var(--radius-sm)">`;
+      } catch (e) {
+        document.getElementById('doc-body').innerHTML = `<div class="empty">Could not load document: ${e.message}</div>`;
+      }
+    }
 
     async function loadVR() {
-      const { data } = await sb.from('verification_requests').select('*, user:profiles(id,full_name,email,role)').eq('status','pending').order('created_at');
+      const { data } = await sb.from('verification_requests').select('*, user:profiles!verification_requests_user_id_fkey(id,full_name,email,role)').eq('status','pending').order('created_at');
       document.getElementById('vr-list').innerHTML = (data||[]).length ? data.map(r=>`
-        <div class="card mb-3">
+        <div class="card mb-3" data-testid="vr-${r.id}">
           <div class="between">
             <div><div style="font-weight:600">${r.user?r.user.full_name:''} <span class="badge">${r.role.replace('_',' ')}</span></div><div class="muted" style="font-size:.83rem">${r.user?r.user.email:''} · ${fmtDate(r.created_at)}</div></div>
             <div class="center gap-2">
+              ${r.document_url ? `<button class="btn btn-secondary" data-doc="${r.document_url}" data-title="${(r.user?.full_name||'')} — ${r.role}" data-testid="view-doc">📎 View document</button>` : ''}
               <button class="btn btn-primary" data-approve="${r.id}" data-user="${r.user_id}" data-testid="approve-vr">Approve</button>
               <button class="btn btn-secondary" data-reject="${r.id}" data-user="${r.user_id}" data-testid="reject-vr">Reject</button>
             </div>
           </div>
-          <div class="muted mt-2" style="font-size:.83rem">BC#: ${r.bar_council_number||'—'} · State: ${r.bar_council_state||'—'} · PAN: ${r.pan||'—'} · GSTIN: ${r.gstin||'—'}</div>
+          <div class="muted mt-2" style="font-size:.83rem">BC#: ${r.bar_council_number||'—'} · State: ${r.bar_council_state||'—'} · PAN: ${r.pan||'—'} · GSTIN: ${r.gstin||'—'} · CIN: ${r.cin||'—'} · LLPIN: ${r.llpin||'—'}</div>
         </div>`).join('') : '<div class="empty muted">No pending verifications</div>';
+      document.querySelectorAll('[data-doc]').forEach(b=>b.addEventListener('click', ()=>viewDoc(b.dataset.doc, b.dataset.title)));
       document.querySelectorAll('[data-approve]').forEach(b=>b.addEventListener('click', async ()=>{
         await sb.from('verification_requests').update({ status:'approved', reviewer_id: profile.id, reviewed_at: new Date().toISOString() }).eq('id', b.dataset.approve);
         await sb.from('profiles').update({ verification_status: 'approved' }).eq('id', b.dataset.user);
@@ -71,14 +105,15 @@
         toast('Approved','success'); loadVR();
       }));
       document.querySelectorAll('[data-reject]').forEach(b=>b.addEventListener('click', async ()=>{
-        await sb.from('verification_requests').update({ status:'rejected', reviewer_id: profile.id, reviewed_at: new Date().toISOString() }).eq('id', b.dataset.reject);
+        const notes = prompt('Reason for rejection (optional):','');
+        await sb.from('verification_requests').update({ status:'rejected', reviewer_id: profile.id, reviewer_notes: notes||null, reviewed_at: new Date().toISOString() }).eq('id', b.dataset.reject);
         await sb.from('profiles').update({ verification_status: 'rejected' }).eq('id', b.dataset.user);
-        await sb.from('notifications').insert({ user_id: b.dataset.user, title: 'Verification rejected', body:'Please update your details and resubmit.', type: 'verification' });
+        await sb.from('notifications').insert({ user_id: b.dataset.user, title: 'Verification rejected', body: notes || 'Please update your details and resubmit.', type: 'verification' });
         toast('Rejected','success'); loadVR();
       }));
     }
     async function loadIA() {
-      const { data } = await sb.from('instructor_applications').select('*, user:profiles(id,full_name,email,role)').eq('status','pending').order('created_at');
+      const { data } = await sb.from('instructor_applications').select('*, user:profiles!instructor_applications_user_id_fkey(id,full_name,email,role)').eq('status','pending').order('created_at');
       document.getElementById('ia-list').innerHTML = (data||[]).length ? data.map(r=>`
         <div class="card mb-3">
           <div class="between">
@@ -89,18 +124,19 @@
             </div>
           </div>
           <p class="mt-2 muted">${r.motivation||''}</p>
+          ${r.sample_content ? `<div class="muted" style="font-size:.83rem"><strong>Sample:</strong> ${r.sample_content}</div>`:''}
         </div>`).join('') : '<div class="empty muted">No pending applications</div>';
       document.querySelectorAll('[data-appr-ia]').forEach(b=>b.addEventListener('click', async ()=>{
         await sb.from('instructor_applications').update({ status:'approved', reviewer_id: profile.id, reviewed_at: new Date().toISOString() }).eq('id', b.dataset.apprIa);
         await sb.from('profiles').update({ instructor_status: 'approved' }).eq('id', b.dataset.user);
         await sb.from('notifications').insert({ user_id: b.dataset.user, title: 'Instructor application approved', body: 'You now have access to Instructor Studio.' });
-        loadIA();
+        toast('Approved','success'); loadIA();
       }));
       document.querySelectorAll('[data-rej-ia]').forEach(b=>b.addEventListener('click', async ()=>{
         await sb.from('instructor_applications').update({ status:'rejected', reviewer_id: profile.id, reviewed_at: new Date().toISOString() }).eq('id', b.dataset.rejIa);
         await sb.from('profiles').update({ instructor_status: 'rejected' }).eq('id', b.dataset.user);
         await sb.from('notifications').insert({ user_id: b.dataset.user, title: 'Instructor application update', body: 'Your application was not approved this time. You may reapply.' });
-        loadIA();
+        toast('Rejected','success'); loadIA();
       }));
     }
     loadVR(); loadIA();
